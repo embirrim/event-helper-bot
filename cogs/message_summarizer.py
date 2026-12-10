@@ -84,7 +84,7 @@ class MessageSummarizer(commands.Cog):
     async def message_exporter(self, channel: discord.TextChannel | discord.Thread, since_time):
         messages = []
         try:
-            async for message in channel.history(after=since_time):
+            async for message in channel.history(limit=None, after=since_time):
                 messages.append({
                     "id": message.id,
                     "author": str(message.author),
