@@ -1,4 +1,5 @@
 import discord
+import emoji
 from discord import app_commands, ForumChannel, TextChannel
 from discord.ext import commands
 from main import GUILD_ID
@@ -15,13 +16,29 @@ class MessageSummarizer(commands.Cog):
     @app_commands.command(name="export_messages", description="Export messages from a channel or categories since a certain time.")
     @app_commands.guilds(GUILD_ID)
     @app_commands.checks.has_any_role("Event IT", "Bot")
-    async def export_messages(self, interaction: discord.Interaction, since: str, ids: str = None):
+    @app_commands.describe(ids="Comma-separated channel/category IDs. Defaults to the current channel.")
+    async def export_messages(self, interaction: discord.Interaction, since: str, ids: str | None = None, save: bool = False):
         await interaction.response.defer(ephemeral=True)
 
         if ids is None:
-            channel = interaction.channel
+            channels = [interaction.channel]
         else:
-            channel = self.bot.get_channel(int(ids))
+            channel_ids = [channel_id.strip() for channel_id in ids.split(",")]
+            if not all(channel_ids):
+                await interaction.followup.send("Please provide channel/category IDs separated by commas.")
+                return
+
+            try:
+                channels = []
+                for channel_id in channel_ids:
+                    channel = self.bot.get_channel(int(channel_id))
+                    if channel is None:
+                        await interaction.followup.send(f"Could not find channel/category with ID `{channel_id}`.")
+                        return
+                    channels.append(channel)
+            except ValueError:
+                await interaction.followup.send("Channel/category IDs must be numbers separated by commas.")
+                return
 
         since_time = self.parse_since(since)
 
@@ -32,28 +49,35 @@ class MessageSummarizer(commands.Cog):
         try:
             messages = []
 
-            if isinstance(channel, ForumChannel):
-                messages = await self.forum_message_exporter(channel, since_time)
-            elif isinstance(channel, TextChannel):
-                messages = await self.message_exporter(channel, since_time)
-            elif isinstance(channel, discord.CategoryChannel):
-                for chnl in channel.channels:
-                    if isinstance(chnl, TextChannel):
-                        messages.extend(await self.message_exporter(chnl, since_time))
-                    elif isinstance(chnl, ForumChannel):
-                        messages.extend(await self.forum_message_exporter(chnl, since_time))
+            for channel in channels:
+                if isinstance(channel, ForumChannel):
+                    messages.extend(await self.thread_message_exporter(channel, since_time))
+                elif isinstance(channel, (discord.Thread, TextChannel)):
+                    messages.extend(await self.message_exporter(channel, since_time))
+                elif isinstance(channel, discord.CategoryChannel):
+                    for chnl in channel.channels:
+                        if isinstance(chnl, TextChannel):
+                            messages.extend(await self.message_exporter(chnl, since_time))
+                            messages.extend(await self.thread_message_exporter(chnl, since_time))
+                        elif isinstance(chnl, ForumChannel):
+                            messages.extend(await self.thread_message_exporter(chnl, since_time))
 
-            output_dir = Path("exports") / datetime.now().isoformat().replace(":", "-")
-            output_dir.mkdir(parents=True, exist_ok=True)
-            output_path = output_dir / "messages.json"
-            json_content = json.dumps(messages, indent=2)
-            output_path.write_text(json_content, encoding="utf-8")
+
+            json_content = json.dumps(messages, indent=2, ensure_ascii=False)
             output_file = io.BytesIO(json_content.encode("utf-8"))
             await interaction.followup.send(
                 "Export complete.",
                 file=discord.File(output_file, filename="messages.json"),
                 ephemeral=True,
             )
+
+            if save:
+                channel_ids = "-".join(str(channel.id) for channel in channels)
+                output_dir = Path("exports") / channel_ids
+                output_dir.mkdir(parents=True, exist_ok=True)
+                output_path = output_dir / f"{datetime.now().isoformat().replace(':', '-').replace(' ', '_')}.json"
+                output_path.write_text(json_content, encoding="utf-8")
+
         except Exception as e:
             await interaction.followup.send(f"Error occurred while exporting messages: {e}")
 
@@ -65,7 +89,7 @@ class MessageSummarizer(commands.Cog):
                     "id": message.id,
                     "author": str(message.author),
                     "author_id": message.author.id,
-                    "content": message.content,
+                    "content": emoji.demojize(message.content),
                     "created_at": message.created_at.isoformat(),
                     "channel": channel.name,
                     "channel_id": channel.id,
@@ -75,8 +99,8 @@ class MessageSummarizer(commands.Cog):
             print(f"Error occurred while summarizing messages: {e}")
         return messages
 
-    async def forum_message_exporter(self, channel: discord.ForumChannel, since_time):
-        threads = channel.threads
+    async def thread_message_exporter(self, channel: ForumChannel | TextChannel, since_time):
+        threads = list(channel.threads)
         async for thread in channel.archived_threads():
             threads.append(thread)
 
