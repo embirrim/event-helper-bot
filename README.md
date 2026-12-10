@@ -9,11 +9,12 @@ A Discord bot for managing event channels, scheduling messages, and assigning ro
 - Schedule, list, and cancel daily messages.
 - Set a personal timezone for scheduled messages.
 - Create reaction-based role assignment messages and update them later.
+- Export Discord messages from the current channel, selected channels, threads, forums, or categories as JSON.
 - Persist schedules, timezone settings, and role mappings in SQLite.
 
 ## Requirements
 
-- Python 3.9 or newer
+- Python 3.10 or newer
 - A Discord application and bot token
 - A Discord server ID
 - A server with the `Event IT` and `Bot` roles
@@ -47,7 +48,7 @@ A Discord bot for managing event channels, scheduling messages, and assigning ro
    GUILD_ID=123456789012345678
    ```
 
-5. Invite the bot to the server with the permissions required for its commands. At minimum it needs to be able to manage roles, create and manage channels, send messages, embed links, add reactions, and manage messages. Enable the **Server Members Intent**, **Message Content Intent**, and **Reaction Intent** in the Discord Developer Portal.
+5. Invite the bot to the server with the permissions required for its commands. At minimum it needs to be able to manage roles, create and manage channels, read message history, send messages, embed links, add reactions, and manage messages. Enable the **Server Members Intent**, **Message Content Intent**, and **Reaction Intent** in the Discord Developer Portal.
 
 6. Start the bot:
 
@@ -69,6 +70,7 @@ The bot creates `database.db` automatically on first startup. Slash commands are
 | `/set_timezone timezone` | Any member | Sets the timezone used when interpreting scheduled times. |
 | `/post_role_message emoji role_name` | Administrator | Posts a reaction message that assigns a role. |
 | `/edit_role_message message_id emoji role_name` | Administrator | Adds, updates, or removes a role assignment on an existing role message. |
+| `/export_messages since ids save` | `Event IT` or `Bot` role | Exports messages created after a natural-language date/time as `messages.json`; optionally saves the JSON in `exports/`. |
 
 ## Scheduling notes
 
@@ -77,6 +79,16 @@ The bot creates `database.db` automatically on first startup. Slash commands are
 - One-time messages are checked every 30 seconds.
 - Daily message IDs are returned when created and are required for cancellation.
 - The bot stores scheduled timestamps in UTC while displaying or interpreting them using the user's timezone.
+
+## Message export notes
+
+- `since` accepts natural-language date and time values, such as `yesterday`, `2026-12-01 18:30`, or `24 hours ago`.
+- `ids` is optional. When omitted, the bot exports from the channel where the command was run.
+- For multiple targets, provide comma-separated text channel, thread, forum, or category IDs.
+- Category exports include messages from text channels and threads in the category, including forum threads.
+- The command sends a `messages.json` attachment ephemerally. Each message includes its ID, author and author ID, demojized content, creation time, channel details, and category ID.
+- Set `save=True` to also save a timestamped JSON file under `exports/<target-channel-ids>/`.
+- The bot interprets `since` as UTC. Ensure it has permission to read message history and view the selected channels or categories.
 
 ## Project layout
 
@@ -87,6 +99,7 @@ cogs/event_creator.py      Event role, category, and channel creation
 cogs/message_scheduler.py  One-time and daily message scheduling
 cogs/role_assigner.py      Reaction-based role assignment
 cogs/user_settings.py      Per-user timezone settings
+cogs/message_summarizer.py Export messages from channels, categories, and forum threads
 requirements.txt           Python dependencies
 ```
 
